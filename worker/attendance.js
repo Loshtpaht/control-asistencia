@@ -25,7 +25,8 @@ export const views = {
 };
 
 export const changeTypes = {
-  exchange: "Cambio con otra persona",
+  exchange: "Cambio de turno con otra persona",
+  rest_exchange: "Cambio de descansos",
   operational: "Movimiento operativo",
 };
 
@@ -36,7 +37,7 @@ const dayMillis = 86400000;
 const paidLimit = 5;
 const missedLimit = 3;
 const eventFields = ["person_id", "code", "start", "end", "minutes", "old_shift", "new_shift",
-  "mark", "status", "note", "change_type", "partner_id", "approved_by"];
+  "mark", "status", "note", "change_type", "partner_id", "approved_by", "rest_from", "rest_to"];
 
 export class RequestError extends Error {
   constructor(status, message) {
@@ -120,7 +121,7 @@ export async function ensureDemo(db, today) {
     ...demo.events.map(event => {
       const row = {...event, start: translatedDate(event.start), end: translatedDate(event.end)};
       return db.prepare(`INSERT INTO events(${eventFields}) SELECT ${placeholders} WHERE NOT EXISTS (${marker})`)
-        .bind(...eventFields.map(field => row[field]));
+        .bind(...eventFields.map(field => row[field] ?? null));
     }),
     db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('demo-v1','1')"),
   ]);
@@ -188,7 +189,12 @@ export async function loadView(db, view, period, params) {
     const clippedStart = row.start < start ? start : row.start;
     const clippedEnd = row.end > end ? end : row.end;
     row.days = (timestamp(clippedEnd) - timestamp(clippedStart)) / dayMillis + 1;
-    row.label = codes[row.code];
+    const restExchange = row.change_type === "rest_exchange";
+    if (restExchange) {
+      row.days = [row.rest_from, row.rest_to].filter(date => date >= start && date <= end).length;
+      if (!row.days) continue;
+    }
+    row.label = restExchange ? changeTypes.rest_exchange : codes[row.code];
     const tally = totals.get(row.person_id) || {paid: 0, unpaid: 0, missed: 0};
     if (row.code === "P" && row.status === "Aprobado") tally.paid += row.days;
     if (row.code === "PS" && row.status === "Aprobado") tally.unpaid += row.days;
@@ -232,27 +238,38 @@ function optionalText(value, max) {
 }
 
 export async function saveEntry(db, input, today, id = null) {
-  const {person_id, code, start} = input;
+  const {person_id, code} = input;
   requireValid(Object.hasOwn(codes, code), "Selecciona un código válido.");
-  const end = ["T", "CT", "OM"].includes(code) ? start : input.end || start;
+  const changeType = code === "CT" ? input.change_type : null;
+  const restExchange = changeType === "rest_exchange";
+  const restFrom = restExchange ? input.rest_from : null;
+  const restTo = restExchange ? input.rest_to : null;
+  if (restExchange) {
+    requireValid(validDate(restFrom) && validDate(restTo), "Selecciona los descansos originales de ambas personas.");
+    requireValid(restFrom !== restTo, "Los descansos deben corresponder a fechas distintas.");
+  }
+  const [start, end] = restExchange
+    ? [restFrom, restTo].sort()
+    : [input.start, ["T", "CT", "OM"].includes(code) ? input.start : input.end || input.start];
   checkDateRange(code, start, end, today);
   await requirePerson(db, person_id);
   let oldShift = null, newShift = null, minutes = null, mark = null, status = "Registrado";
-  let changeType = null, partner = null, approver = null;
+  let partner = null, approver = null;
   if (code === "T") {
     minutes = input.minutes;
     requireValid(Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440, "Ingresa los minutos de retraso.");
   }
   if (code === "CT") {
-    changeType = input.change_type;
     requireValid(Object.hasOwn(changeTypes, changeType), "Selecciona el tipo de cambio de turno.");
-    oldShift = input.old_shift;
-    newShift = input.new_shift;
-    requireValid(shifts.includes(oldShift) && shifts.includes(newShift), "Selecciona el turno anterior y el nuevo.");
-    requireValid(oldShift !== newShift, "El nuevo turno debe ser distinto del anterior.");
-    if (changeType === "exchange") {
+    if (!restExchange) {
+      oldShift = input.old_shift;
+      newShift = input.new_shift;
+      requireValid(shifts.includes(oldShift) && shifts.includes(newShift), "Selecciona el turno anterior y el nuevo.");
+      requireValid(oldShift !== newShift, "El nuevo turno debe ser distinto del anterior.");
+    }
+    if (changeType !== "operational") {
       partner = input.partner_id;
-      requireValid(partner !== person_id, "Selecciona a la otra persona que intercambia el turno.");
+      requireValid(partner !== person_id, "Selecciona a otra persona para el intercambio.");
       await requirePerson(db, partner);
     } else {
       approver = optionalText(input.approved_by, 120);
@@ -269,7 +286,7 @@ export async function saveEntry(db, input, today, id = null) {
     requireValid(["Aprobado", "Pendiente", "Anulado"].includes(status), "Selecciona el estado del permiso.");
   }
   const values = [person_id, code, start, end, minutes, oldShift, newShift, mark, status,
-    optionalText(input.note, 500), changeType, partner, approver];
+    optionalText(input.note, 500), changeType, partner, approver, restFrom, restTo];
   try {
     if (id === null) {
       const result = await db.prepare(`INSERT INTO events(${eventFields}) VALUES(${values.map(() => "?")})`)

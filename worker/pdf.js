@@ -50,15 +50,20 @@ function tableData(view, data, summary) {
       rows: data.people.map(p => [p.name, p.role, p.missed, p.missed_remaining, Math.max(0, p.missed - 3)])};
   }
   if (view === "cambios") {
-    return {head: ["Persona", "Tipo y código", "Fecha", "Turnos y aprobación", "Estado"],
+    return {head: ["Persona", "Tipo de movimiento", "Fecha", "Antes y después", "Estado"],
       widths: [145, 168, 76, 285, 71],
       rows: data.rows.map(r => {
-        const details = [r.name + " · " + r.old_shift + " pasa a " + r.new_shift];
-        if (r.partner_name) details.push(r.partner_name + " · " + r.new_shift + " pasa a " + r.old_shift);
+        const restExchange = r.change_type === "rest_exchange";
+        const before = restExchange ? displayDate(r.rest_from) : r.old_shift;
+        const after = restExchange ? displayDate(r.rest_to) : r.new_shift;
+        const details = [r.name + " · " + before + " pasa a " + after];
+        if (r.partner_name) details.push(r.partner_name + " · " + after + " pasa a " + before);
         if (r.approved_by) details.push("Aprobó " + r.approved_by);
         if (r.note) details.push(r.note);
-        return [r.name, "CT · " + (changeTypes[r.change_type] ?? "Cambio anterior sin tipo indicado"),
-          displayDate(r.start), details.join("\n"), r.status];
+        const movement = changeTypes[r.change_type] ?? "Cambio anterior sin tipo indicado";
+        const dates = restExchange ? [r.start, r.end] : [r.start];
+        return [r.name, restExchange ? movement : "CT · " + movement,
+          dates.map(displayDate).join("\n"), details.join("\n"), r.status];
       })};
   }
   return {head: ["Persona", "Código y significado", "Fecha", "Detalle", "Estado"], widths: [172, 202, 125, 175, 71],
@@ -137,7 +142,7 @@ export async function makePdf(view, period, data, summary, theme) {
     const lines = row.map((value, j) => wrap(value, face, widths[j] - (view === "tardanzas" && j ? 4 : 12), 8));
     const height = Math.max(21, 10 + Math.max(...lines.map(cell => cell.length))*10);
     if (y-height < 34) newPage();
-    drawRow(lines, height, isTotal ? totalColor : i % 2 ? stripe : null, ink, face);
+    drawRow(lines, height, isTotal ? totalColor : view !== "tardanzas" && i % 2 ? stripe : null, ink, face);
   });
   return pdf.save();
 }

@@ -15,7 +15,7 @@ const VIEWS = {
   },
   cambios: {
     nav: "Cambios de turno", crumb: "Cambios de turno", icon: "arrows",
-    title: "Cambios de turno", description: "Registra cambios con otra persona y movimientos operativos autorizados.",
+    title: "Cambios de turno", description: "Registra cambios de turno, cambios de descansos y movimientos operativos autorizados.",
     list: "Cambios del mes", action: "Nuevo cambio", codes: ["CT"],
   },
   olvidos: {
@@ -256,11 +256,13 @@ function stats(rows,people) {
       stat("Sobre el límite",people.filter(p=>p.missed>state.meta.missed_limit).length,"Por encima de 3 en el mes","info","amber"),
     ].join("");
   }
+  const changeDays=rows.flatMap(r=>r.change_type==="rest_exchange"?[r.rest_from,r.rest_to]:[r.start])
+    .filter(day=>day.startsWith(state.period+"-"));
   return [
     stat(state.view==="cambios"?"Cambios registrados":state.view==="incapacidades"?"Incapacidades":"Registros",rows.length,"En el mes seleccionado",VIEWS[state.view].icon),
     stat(state.view==="cambios"?"Personas involucradas":"Personas registradas",peopleCount,"Con movimientos en la vista","people","blue"),
     stat(state.view==="cambios"?"Días con cambios":"Días registrados",
-      state.view==="cambios"?new Set(rows.map(r=>r.start)).size:rows.reduce((sum,r)=>sum+r.days,0),
+      state.view==="cambios"?new Set(changeDays).size:rows.reduce((sum,r)=>sum+r.days,0),
       "En el periodo seleccionado","calendar","amber"),
   ].join("");
 }
@@ -278,22 +280,30 @@ function actionButtons(entry) {
   </div>`;
 }
 
-function shiftDetail(before,after,person="") {
+function shiftDetail(before,after,person) {
   const label=`De ${before} a ${after}`;
   return `<div class="shift-detail" title="${html(person?`${person}. ${label}`:label)}"><span>${html(before)}</span><span class="shift-arrow" aria-label="pasa a">→</span><strong>${html(after)}</strong></div>`;
+}
+
+function changeDetail(row) {
+  const restExchange=row.change_type==="rest_exchange";
+  const before=restExchange?shortDate(row.rest_from):row.old_shift;
+  const after=restExchange?shortDate(row.rest_to):row.new_shift;
+  const counterpart=row.partner_name? `<div class="shift-companion">${shiftDetail(after,before,row.partner_name)}</div>`:"";
+  return shiftDetail(before,after,row.name)+counterpart;
 }
 
 function recordTable(rows) {
   if (!rows.length) return '<div class="empty"><strong>Sin registros para mostrar</strong><span>Prueba con otros filtros o agrega un registro.</span></div>';
   const view=state.view;
   const changes=view==="cambios";
-  const detail=changes?"Turno anterior → nuevo":view==="olvidos"?"Marcación":"Días";
+  const detail=changes?"Antes → después":view==="olvidos"?"Marcación":"Días";
   return `<table class="records record-list"><thead><tr><th scope="col">${changes?"Participantes":"Persona"}</th><th scope="col">${changes?"Tipo de movimiento":"Código y significado"}</th><th scope="col">Fecha</th><th scope="col">${detail}</th><th scope="col">Estado</th><th scope="col" class="action-head">Acciones</th></tr></thead>
     <tbody>${rows.map(r=>`<tr>
       <td class="record-person${changes?" change-participants":""}">${avatar(r)}${r.partner_name?`<small class="partner-name">Con ${html(r.partner_name)}</small>`:""}</td>
-      <td class="record-code"><div class="code-cell"><span class="code ${html(r.code)}">${html(r.code)}</span><span>${html(changes?(state.meta.change_types[r.change_type] || "Cambio de turno"):r.label)}${r.approved_by?`<small class="approval-name">Aprobó ${html(r.approved_by)}</small>`:""}${changes&&!r.change_type?'<small class="approval-name">Sin tipo indicado</small>':""}</span></div></td>
-      <td class="date-cell record-date">${html(displayRange(r.start,r.end))}</td>
-      <td class="record-detail${changes?" change-detail":""}" data-label="${detail}">${changes?shiftDetail(r.old_shift,r.new_shift,r.name)+(r.partner_name?`<div class="shift-companion">${shiftDetail(r.new_shift,r.old_shift,r.partner_name)}</div>`:""):view==="olvidos"?html(r.mark):html(r.days)}</td>
+      <td class="record-code"><div class="code-cell">${r.change_type==="rest_exchange"?"":`<span class="code ${html(r.code)}">${html(r.code)}</span>`}<span>${html(changes?(state.meta.change_types[r.change_type] || "Cambio de turno"):r.label)}${r.approved_by?`<small class="approval-name">Aprobó ${html(r.approved_by)}</small>`:""}${changes&&!r.change_type?'<small class="approval-name">Sin tipo indicado</small>':""}</span></div></td>
+      <td class="date-cell record-date">${html(r.change_type==="rest_exchange"?[r.start,r.end].map(shortDate).join(" / "):displayRange(r.start,r.end))}</td>
+      <td class="record-detail${changes?" change-detail":""}" data-label="${detail}">${changes?changeDetail(r):view==="olvidos"?html(r.mark):html(r.days)}</td>
       <td class="record-status"><span class="badge ${r.status==="Pendiente"?"pending":r.status==="Anulado"?"canceled":""}">${html(r.status)}</span></td>
       <td class="record-actions">${actionButtons(r)}</td>
     </tr>`).join("")}</tbody></table>`;
@@ -317,7 +327,7 @@ function tardyGrid(data) {
   const days=Array.from({length:data.days},(_,i)=>{
     const n=i+1;
     const date=`${state.period}-${String(n).padStart(2,"0")}`;
-    return {n,date, weekend:[0,6].includes(splitDate(date).getUTCDay())};
+    return {n,date};
   });
   const daily=Array(data.days).fill(0);
   const body=data.people.map(person=>{
@@ -327,12 +337,12 @@ function tardyGrid(data) {
       daily[i]+=value;
       total+=value;
       const label=`${person.name}, ${shortDate(day.date)}, ${value?value+" minutos":"sin minutos"}`;
-      return `<td class="${day.weekend?"weekend":""}"><button type="button" class="grid-cell ${value?"filled":""}" data-person="${person.id}" data-day="${day.date}" data-value="${value}" aria-label="${html(label)}">${value||""}</button></td>`;
+      return `<td><button type="button" class="grid-cell ${value?"filled":""}" data-person="${person.id}" data-day="${day.date}" data-value="${value}" aria-label="${html(label)}">${value||""}</button></td>`;
     });
     return `<tr><td class="sticky-name" title="${html(person.name)}">${html(person.name)}</td>${cells.join("")}<td class="total-col">${total}</td></tr>`;
   }).join("");
   return `<table class="records grid"><thead><tr><th class="sticky-name" scope="col">Nombre</th>
-      ${days.map(day=>`<th class="${day.weekend?"weekend":""}" scope="col" title="Día ${day.n}">${day.n}</th>`).join("")}<th class="total-col" scope="col">Total min.</th></tr></thead>
+      ${days.map(day=>`<th scope="col" title="Día ${day.n}">${day.n}</th>`).join("")}<th class="total-col" scope="col">Total min.</th></tr></thead>
       <tbody>${body}</tbody><tfoot><tr><td class="sticky-name">Total general</td>${daily.map(n=>`<td>${n}</td>`).join("")}<td>${daily.reduce((sum,n)=>sum+n,0)}</td></tr></tfoot></table>`;
 }
 
@@ -358,6 +368,11 @@ function paintData() {
 
 function field(id,label,contents,full=false,helper="") {
   return `<div class="field${full?" full":""}"><label id="${id}-label" for="${id}">${label}</label>${contents}${helper}</div>`;
+}
+
+function toggleField(control, visible) {
+  control.closest(".field").hidden=!visible;
+  control.disabled=!visible;
 }
 
 function personPicker(id,name,value) {
@@ -504,7 +519,9 @@ function showEntry(entry=null) {
       +field("entry-approver","Aprobado por",`<input id="entry-approver" name="approved_by" maxlength="120" placeholder="Nombre de quien autorizó el movimiento" value="${html(entry?.approved_by)}">`,true);
     extra=[["old_shift","Turno anterior"],["new_shift","Turno nuevo"]].map(([name,label])=>
       field("entry-"+name,label,`<select required id="entry-${name}" name="${name}">${option("","Elegir turno",entry?.[name]||"")}${state.meta.shifts.map(value=>option(value,value,entry?.[name]||"")).join("")}</select>`)
-    ).join("")+`<p id="exchange-preview" class="field full change-example" hidden></p>`;
+    ).join("")+[["rest_from","Descanso original · Persona 1"],["rest_to","Descanso original · Persona 2"]].map(([name,label])=>
+      field("entry-"+name,label,`<input required id="entry-${name}" name="${name}" type="date" value="${html(entry?.[name])}" aria-describedby="exchange-preview">`)
+    ).join("")+`<p id="exchange-preview" class="field full change-example" aria-live="polite" hidden></p>`;
   }
   if(state.view==="olvidos") {
     extra=field("entry-mark","Marcación",`<select required id="entry-mark" name="mark">${["Entrada","Salida"].map(m=>option(m,m,entry?.mark||"Entrada")).join("")}</select>`);
@@ -518,19 +535,30 @@ function showEntry(entry=null) {
     const partner=activatePersonPicker("entry-partner",()=>Number(primary.value.value));
     const approver=$("entry-approver");
     const hint=$("exchange-preview");
+    const restFrom=$("entry-rest_from");
+    const restTo=$("entry-rest_to");
+    const oldShift=$("entry-old_shift");
+    const newShift=$("entry-new_shift");
     function updateMovement() {
-      const exchange=type.value==="exchange";
+      const rests=type.value==="rest_exchange";
+      const exchange=rests || type.value==="exchange";
       const operational=type.value==="operational";
-      $("entry-partner").closest(".field").hidden=!exchange;
-      partner.value.disabled=!exchange;
-      approver.closest(".field").hidden=!operational;
-      approver.disabled=!operational;
+      toggleField(partner.value,exchange);
+      toggleField(approver,operational);
       approver.required=operational;
-      const previous=$("entry-old_shift").value;
-      const next=$("entry-new_shift").value;
+      [$("entry-start"),oldShift,newShift].forEach(control=>toggleField(control,!rests));
+      [restFrom,restTo].forEach(control=>toggleField(control,rests));
+      $("entry-code").closest(".field").hidden=rests;
+      const previous=rests?restFrom.value:oldShift.value;
+      const next=rests?restTo.value:newShift.value;
+      const person=state.meta.people.find(p=>p.id===Number(primary.value.value));
       const swap=state.meta.people.find(p=>p.id===Number(partner.value.value));
-      hint.hidden=!(exchange && swap && previous && next && previous!==next);
-      if(!hint.hidden) hint.textContent=`${swap.name} pasa de ${next} al turno de ${previous}.`;
+      hint.hidden=!(exchange && person && swap && previous && next && previous!==next);
+      if(!hint.hidden) {
+        hint.textContent=rests
+          ? `${person.name} pasa del ${shortDate(previous)} al ${shortDate(next)}.\n${swap.name} pasa del ${shortDate(next)} al ${shortDate(previous)}.`
+          : `${swap.name} pasa de ${next} al turno de ${previous}.`;
+      } else hint.textContent="";
     }
     primary.value.addEventListener("change",()=>{
       if(primary.value.value===partner.value.value) {
@@ -539,7 +567,7 @@ function showEntry(entry=null) {
       }
       updateMovement();
     });
-    [type,partner.value,$("entry-old_shift"),$("entry-new_shift")].forEach(el=>el.addEventListener("change",updateMovement));
+    [type,partner.value,oldShift,newShift,restFrom,restTo].forEach(el=>el.addEventListener("change",updateMovement));
     updateMovement();
   }
   $("entry-code").addEventListener("change",e=>{
@@ -568,9 +596,13 @@ $("entry-form").addEventListener("submit",async e=>{
       $("entry-person").focus();
       throw new Error("Selecciona una persona.");
     }
-    if(payload.change_type==="exchange" && !payload.partner_id) {
+    if(["exchange","rest_exchange"].includes(payload.change_type) && !payload.partner_id) {
       $("entry-partner").focus();
-      throw new Error("Selecciona con quién cambia el turno.");
+      throw new Error("Selecciona con quién se hace el intercambio.");
+    }
+    if(payload.change_type==="rest_exchange" && payload.rest_from===payload.rest_to) {
+      $("entry-rest_to").focus();
+      throw new Error("Los descansos deben corresponder a fechas distintas.");
     }
     const editing=state.edit;
     await api(editing?`/api/entries/${editing.id}`:"/api/entries",{method:editing?"PUT":"POST",body:JSON.stringify(payload)});
