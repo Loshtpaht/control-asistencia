@@ -105,7 +105,7 @@ export async function purge(db, today) {
 
 export async function ensureDemo(db, today) {
   const marker = "SELECT 1 FROM settings WHERE key = 'demo-v1'";
-  if (await db.prepare(marker).first()) return;
+  if (await db.prepare("SELECT 1 FROM settings WHERE key IN ('demo-v1','staff-roster')").first()) return;
   const month = today.slice(0, 7);
   const previous = previousMonth(today);
   function translatedDate(day) {
@@ -126,10 +126,31 @@ export async function ensureDemo(db, today) {
   ]);
 }
 
+export async function loadStaffRoster(db, configuration) {
+  const {version, people} = JSON.parse(configuration);
+  if (typeof version !== "string" || !version || !Array.isArray(people) || !people.length) {
+    throw new Error("Configuración del personal inválida");
+  }
+  const current = await db.prepare("SELECT value FROM settings WHERE key='staff-roster'").first();
+  if (current?.value !== version) {
+    if (people.some(row => row.length !== 4 || row.some(value => typeof value !== "string" || !value))) {
+      throw new Error("El catálogo contiene nombres o cargos incompletos");
+    }
+    await db.batch([
+      ...people.map(row => db.prepare(`INSERT INTO people(roster_key,name,role,team) VALUES(?,?,?,?)
+        ON CONFLICT(roster_key) DO UPDATE SET name=excluded.name,role=excluded.role,team=excluded.team`).bind(...row)),
+      db.prepare(`INSERT INTO settings(key,value) VALUES('staff-roster',?)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value`).bind(version),
+    ]);
+  }
+  return (await db.prepare("SELECT role,COUNT(*) AS count FROM current_people GROUP BY role").all()).results;
+}
+
 export async function meta(db, today) {
-  const [people, years] = await db.batch([
-    db.prepare("SELECT * FROM people ORDER BY id"),
-    db.prepare("SELECT DISTINCT substr(start,1,4) AS year FROM events WHERE code IN ('P','PS')"),
+  const [people, years, realRoster] = await db.batch([
+    db.prepare("SELECT * FROM current_people ORDER BY name"),
+    db.prepare("SELECT DISTINCT substr(e.start,1,4) AS year FROM events e JOIN current_people p ON p.id=e.person_id WHERE e.code IN ('P','PS')"),
+    db.prepare("SELECT 1 FROM settings WHERE key='staff-roster'"),
   ]);
   const year = today.slice(0, 4);
   const month = today.slice(0, 7);
@@ -137,7 +158,7 @@ export async function meta(db, today) {
     people: people.results, codes, shifts, day: today, year, month,
     years: [...new Set([year, String(Number(year) - 1), ...years.results.map(row => row.year)])].sort().reverse(),
     months: [month, previousMonth(today)], paid_limit: paidLimit, missed_limit: missedLimit,
-    change_types: changeTypes,
+    change_types: changeTypes, demo: !realRoster.results.length,
   };
 }
 
@@ -148,13 +169,14 @@ function searchKey(value) {
 export async function loadView(db, view, period, params) {
   const [start, end] = viewBounds(view, period);
   const allowed = views[view].codes;
-  const [events, people] = await db.batch([
+  const [events, people, realRoster] = await db.batch([
     db.prepare(`SELECT e.*,p.name,p.role,p.team,other.name AS partner_name
-      FROM events e JOIN people p ON p.id=e.person_id
-      LEFT JOIN people other ON other.id=e.partner_id
+      FROM events e JOIN current_people p ON p.id=e.person_id
+      LEFT JOIN current_people other ON other.id=e.partner_id
       WHERE e.code IN (${allowed.map(() => "?").join(",")}) AND e.start<=? AND e.end>=?
       ORDER BY e.start DESC,e.id DESC`).bind(...allowed, end, start),
-    db.prepare("SELECT * FROM people ORDER BY id"),
+    db.prepare("SELECT * FROM current_people ORDER BY name"),
+    db.prepare("SELECT 1 FROM settings WHERE key='staff-roster'"),
   ]);
   const search = searchKey((params.get("search") || "").trim());
   const kind = params.get("kind");
@@ -184,12 +206,22 @@ export async function loadView(db, view, period, params) {
       return {...p, paid, unpaid, missed, paid_remaining: Math.max(0, paidLimit - paid),
         missed_remaining: Math.max(0, missedLimit - missed)};
     });
-  return {rows, people: visiblePeople, start, end, days: view === "permisos" ? null : Number(end.slice(-2))};
+  return {rows, people: visiblePeople, start, end, days: view === "permisos" ? null : Number(end.slice(-2)),
+    demo: !realRoster.results.length};
+}
+
+export async function absencesOn(db, date) {
+  requireValid(validDate(date), "Elige una fecha válida.");
+  const {results} = await db.prepare(`SELECT DISTINCT p.name FROM events e
+    JOIN current_people p ON p.id=e.person_id
+    WHERE e.code IN ('I','IS') AND e.start <= ? AND e.end >= ?
+    ORDER BY p.name`).bind(date, date).all();
+  return {date, absences: results.map(row => row.name)};
 }
 
 async function requirePerson(db, id) {
   requireValid(Number.isSafeInteger(id) && id > 0, "Selecciona una persona del equipo.");
-  requireValid(await db.prepare("SELECT 1 FROM people WHERE id=?").bind(id).first(),
+  requireValid(await db.prepare("SELECT 1 FROM current_people WHERE id=?").bind(id).first(),
     "Selecciona una persona del equipo.");
 }
 

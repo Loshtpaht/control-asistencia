@@ -1,6 +1,7 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
+const apiOrigin = document.querySelector('meta[name="asistencia-api"]')?.content || "";
 const VIEWS = {
   permisos: {
     nav: "Permisos personales", crumb: "Permisos", icon: "calendar",
@@ -78,7 +79,9 @@ function html(text) {
 }
 
 async function api(url, init = {}) {
-  const response = await fetch(url, { ...init, headers: { "Content-Type": "application/json" } });
+  const response = await fetch(apiOrigin + url, {
+    ...init, headers: init.body ? { "Content-Type": "application/json" } : {},
+  });
   if (response.status === 204) return null;
   const data = await response.json();
   if (!response.ok) {
@@ -125,7 +128,7 @@ function updatePdf() {
   if (!state.meta) return;
   const params=queryString();
   params.set("theme",state.theme);
-  $("pdf-link").href = `/api/pdf/${state.view}?${params}`;
+  $("pdf-link").href = `${apiOrigin}/api/pdf/${state.view}?${params}`;
 }
 
 function applyTheme(theme) {
@@ -717,6 +720,7 @@ async function start() {
   try { applyTheme(localStorage.getItem("asistencia-theme")); } catch {}
   try {
     state.meta=await api("/api/meta");
+    $("demo-status").hidden=!state.meta.demo;
     selectView();
   } catch(error) {
     $("table-wrap").innerHTML=`<div class="empty"><strong>No fue posible iniciar la vista.</strong><span>${html(error.message)}</span></div>`;

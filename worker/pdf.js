@@ -97,7 +97,7 @@ function wrap(value, font, width, size) {
 }
 
 export async function makePdf(view, period, data, summary, theme) {
-  const [accent, stripe, totalColor] = (palettes[theme] || palettes["marino-nude"]).map(color);
+  const [accent, stripe, totalColor] = palettes[Object.hasOwn(palettes, theme) ? theme : "marino-nude"].map(color);
   const {head, widths, rows, numeric, total} = tableData(view, data, summary);
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -123,7 +123,8 @@ export async function makePdf(view, period, data, summary, theme) {
     page = pdf.addPage([842, 595]);
     page.drawText(views[view].label, {x: 30, y: 549, size: 19, font: bold, color: accent});
     page.drawText(periodName(view, period), {x: 30, y: 528, size: 10, font, color: ink});
-    page.drawText("Control de asistencia · Datos de demostración", {x: 30, y: 19, size: 8, font, color: ink});
+    page.drawText(data.demo ? "Control de asistencia · Datos de demostración" : "Control de asistencia",
+      {x: 30, y: 19, size: 8, font, color: ink});
     page.drawText(String(pdf.getPageCount()), {x: 803, y: 19, size: 8, font, color: ink});
     y = 512;
     if (rows.length) drawRow(head.map(value => [String(value)]), 22, accent, white, bold);
