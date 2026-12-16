@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="asistencia-api" content="https://control-asistencia.magustin2007.chatgpt.site">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f9f4f0">
+  <title>Control de asistencia</title>
+  <link rel="icon" href="./static/marca.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./static/styles.css">
+  <script src="./static/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Ir al contenido</a>
+  <div class="shell">
+    <aside id="sidebar" class="sidebar" aria-label="Navegación de asistencia">
+      <a class="brand" href="#permisos" aria-label="Control de asistencia">
+        <span class="brand-mark" data-icon="calendar"></span>
+        <span><strong>Asistencia</strong><small>Gestión de terceros</small></span>
+      </a>
+      <nav id="nav" class="nav" aria-label="Registros"></nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-tools">
+          <button id="theme-button" class="rules-button" type="button" aria-haspopup="dialog"><span data-icon="palette"></span> Colores</button>
+          <button id="rules-button" class="rules-button" type="button"><span data-icon="info"></span> Reglas de registro</button>
+        </div>
+        <div class="demo" id="demo-status" hidden><i></i><div><strong>Vista de prueba</strong><small>Datos ficticios</small></div></div>
+      </div>
+    </aside>
+    <section class="workspace">
+      <header class="topbar">
+        <div class="breadcrumb">
+          <button id="menu-toggle" class="icon-button menu-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Abrir navegación" type="button"><span data-icon="menu"></span></button>
+          <span>Control de asistencia</span><span class="separator">/</span><strong id="crumb">Permisos</strong>
+        </div>
+        <a id="pdf-link" class="button secondary" href="#"><span data-icon="download"></span><span>Descargar PDF</span></a>
+      </header>
+      <main id="main" class="main">
+        <div class="page-heading">
+          <div><h1 id="view-title">Permisos del personal</h1><p id="view-description">Consulta y registra permisos personales con y sin goce de sueldo.</p></div>
+          <button id="new-button" class="button primary" type="button"><span data-icon="plus"></span><span id="new-label">Nuevo permiso</span></button>
+        </div>
+        <div class="stats" id="stats" aria-label="Resumen del periodo"></div>
+        <section class="surface" id="registry" aria-labelledby="registry-title">
+          <div class="surface-title">
+            <div><h2 id="registry-title">Registro anual</h2><p id="registry-detail"></p></div>
+            <label class="period">
+              <span data-icon="calendar"></span>
+              <span id="period-caption">Año</span>
+              <select id="period" aria-labelledby="period-caption"></select>
+              <span data-icon="chevron"></span>
+            </label>
+          </div>
+          <div id="segments" class="segments" aria-label="Vistas del registro"></div>
+          <div class="toolbar">
+            <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Buscar por nombre…" aria-label="Buscar por nombre, equipo o cargo"></label>
+            <div id="filters" class="filters"></div>
+          </div>
+          <div id="table-wrap" class="table-wrap" aria-live="polite">
+            <div class="empty">Cargando registros…</div>
+          </div>
+          <div id="table-foot" class="table-foot"></div>
+        </section>
+      </main>
+    </section>
+  </div>
+  <dialog id="entry-dialog" class="dialog" aria-labelledby="dialog-title">
+    <form id="entry-form">
+      <div class="dialog-head">
+        <div><h2 id="dialog-title">Nuevo permiso</h2><p id="dialog-subtitle">Completa los datos del registro.</p></div>
+        <button class="icon-button" type="button" data-close aria-label="Cerrar"><span data-icon="close"></span></button>
+      </div>
+      <div id="entry-fields" class="dialog-body"></div>
+      <p id="entry-error" class="entry-error" role="alert" hidden></p>
+      <div class="dialog-foot">
+        <button class="button secondary" type="button" data-close>Cancelar</button>
+        <button class="button primary" id="save-entry" type="submit"><span data-icon="check"></span>Guardar registro</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="confirm-dialog" class="dialog narrow" aria-labelledby="confirm-title">
+    <div class="dialog-head"><div><h2 id="confirm-title">Eliminar registro</h2><p id="confirm-copy"></p></div><button class="icon-button" data-close type="button" aria-label="Cerrar"><span data-icon="close"></span></button></div>
+    <div class="dialog-foot"><button class="button secondary" type="button" data-close>Cancelar</button><button id="confirm-delete" type="button" class="button danger">Eliminar</button></div>
+  </dialog>
+  <dialog id="rules-dialog" class="dialog narrow" aria-labelledby="rules-title">
+    <div class="dialog-head"><div><h2 id="rules-title">Reglas de registro</h2><p>Consulta y conservación de datos.</p></div><button class="icon-button" data-close type="button" aria-label="Cerrar"><span data-icon="close"></span></button></div>
+    <div class="dialog-body rules-content">
+      <section><h3>Permisos personales</h3><p>Los permisos con y sin goce se consultan por año. Cada día con goce aprobado descuenta uno de los cinco anuales. Los días sin goce se contabilizan aparte.</p></section>
+      <section><h3>Olvidos de marcación</h3><p>Tres por persona al mes, incluso líderes y supervisores. El saldo se reinicia el día 1.</p></section>
+      <section><h3>Historial mensual</h3><p>Tardanzas, incapacidades, cambios de turno, olvidos y otros permisos se conservan durante el mes actual y el anterior completo.</p></section>
+    </div>
+    <div class="dialog-foot"><button class="button primary" data-close type="button">Entendido</button></div>
+  </dialog>
+  <dialog id="theme-dialog" class="dialog narrow" aria-labelledby="theme-title">
+    <div class="dialog-head"><div><h2 id="theme-title">Colores</h2><p>Elige la paleta del dashboard.</p></div><button class="icon-button" data-close type="button" aria-label="Cerrar"><span data-icon="close"></span></button></div>
+    <div id="theme-options" class="theme-list"></div>
+    <div class="dialog-foot"><button class="button primary" data-close type="button">Listo</button></div>
+  </dialog>
+  <output id="toast" class="toast" role="status" hidden></output>
+</body>
+</html>
